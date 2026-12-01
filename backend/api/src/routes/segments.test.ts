@@ -3,8 +3,8 @@ import type { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
-import { SESSION_COOKIE } from '../plugins/auth';
-import { previewSegment, refreshSegment } from '../services/segments';
+import { appUserStub, sessionCookie, userId } from '../testing/sessions';
+import { previewSegment, refreshSegment, runActivation } from '../services/segments';
 
 // Sin base de datos: el recálculo y la vista previa se prueban en services/segments.test.ts; aquí
 // solo importa si se llaman y con qué.
@@ -15,7 +15,7 @@ vi.mock('../services/segments', () => ({
 }));
 
 const ID = '0b6f0a52-6f1e-4a57-9d3c-2b4e5f6a7b01';
-const USER = '7d9f2a4e-1111-4c2b-9a3e-000000000001';
+const USER = userId('admin');
 
 // Regla guardada en forma NO canónica (exists con value: null): no debe reescribirse si no se edita.
 const SAVED_RULE = { all: [{ field: 'clv', op: 'exists', value: null }] };
@@ -31,11 +31,13 @@ let stored: Stored | null;
 let updateError: unknown;
 let createError: unknown;
 let deleteError: unknown;
+let activationCreateError: unknown;
 const calls = {
   delete: [] as { where: { id: string } }[],
   create: [] as { data: Record<string, unknown> }[],
   update: [] as { where: { id: string }; data: Record<string, unknown> }[],
   audit: [] as { data: Record<string, unknown> }[],
+  members: [] as Record<string, unknown>[],
 };
 
 const prismaStub = {
@@ -63,13 +65,26 @@ const prismaStub = {
       return stored;
     },
   },
-  segmentMembership: { count: async () => 3 },
+  activation: {
+    create: async (args: { data: Record<string, unknown> }) => {
+      if (activationCreateError) throw activationCreateError;
+      return { id: ID, status: 'idle', ...args.data };
+    },
+  },
+  segmentMembership: {
+    count: async () => 3,
+    findMany: async (args: { where: Record<string, unknown> }) => {
+      calls.members.push(args.where);
+      return [];
+    },
+  },
   auditLog: {
     create: async (args: { data: Record<string, unknown> }) => {
       calls.audit.push(args);
       return {};
     },
   },
+  appUser: appUserStub,
 } as unknown as PrismaClient;
 
 const cfg = loadConfig({
@@ -80,8 +95,7 @@ const cfg = loadConfig({
 });
 
 let app: Awaited<ReturnType<typeof buildApp>>;
-const cookieFor = (role: Role) =>
-  `${SESSION_COOKIE}=${app.jwt.sign({ sub: USER, email: `${role}@fkps.local`, role })}`;
+const cookieFor = (role: Role) => sessionCookie(app, role);
 const patch = (payload: unknown, { role = 'admin' as Role, id = ID } = {}) =>
   app.inject({
     method: 'PATCH',
@@ -105,10 +119,12 @@ beforeEach(() => {
   updateError = undefined;
   createError = undefined;
   deleteError = undefined;
+  activationCreateError = undefined;
   calls.delete = [];
   calls.create = [];
   calls.update = [];
   calls.audit = [];
+  calls.members = [];
   vi.mocked(refreshSegment).mockClear();
   vi.mocked(previewSegment).mockClear();
 });
@@ -367,5 +383,47 @@ describe('DELETE /api/segments/:id', () => {
 
   it('400 con un id que no es uuid', async () => {
     expect((await del('admin', 'abc')).statusCode).toBe(400);
+  });
+});
+
+describe('activaciones · registros que ya no existen', () => {
+  const post = (url: string, payload?: object) =>
+    app.inject({ method: 'POST', url, headers: { cookie: cookieFor('admin') }, payload });
+
+  it('crear con un segmento que se borró responde 404 (antes 500)', async () => {
+    activationCreateError = Object.assign(new Error('fk'), { code: 'P2003' });
+    const res = await post('/api/activations', { segmentId: ID, destination: 'email_mock' });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error).toBe('no_encontrado');
+    expect(calls.audit).toHaveLength(0);
+  });
+
+  it('crear con un segmento existente responde 201 y audita', async () => {
+    const res = await post('/api/activations', { segmentId: ID, destination: 'email_mock' });
+    expect(res.statusCode).toBe(201);
+    expect(calls.audit[0]?.data).toMatchObject({ action: 'activation.create' });
+  });
+
+  it('ejecutar una activación que no existe responde 404 (antes 500)', async () => {
+    vi.mocked(runActivation).mockRejectedValueOnce(Object.assign(new Error('nf'), { code: 'P2025' }));
+    const res = await post(`/api/activations/${ID}/run`);
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error).toBe('no_encontrado');
+    expect(calls.audit).toHaveLength(0);
+  });
+});
+
+describe('GET /api/segments/:id/members · alcance por rol', () => {
+  const members = (role: Role) =>
+    app.inject({ method: 'GET', url: `/api/segments/${ID}/members`, headers: { cookie: cookieFor(role) } });
+
+  it('QA solo lista perfiles sintéticos', async () => {
+    expect((await members('qa')).statusCode).toBe(200);
+    expect(calls.members[0]).toEqual({ segmentId: ID, customer: { synthetic: true } });
+  });
+
+  it.each<Role>(['usuario', 'admin'])('%s lista todos los perfiles del segmento', async (role) => {
+    await members(role);
+    expect(calls.members[0]).toEqual({ segmentId: ID, customer: {} });
   });
 });

@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../lib/audit';
+import { isSynthetic } from './events';
 import { mergeCustomers, recomputeProfile } from '../services/profiles';
 
 const PII_TRAITS = ['name', 'first_name', 'last_name', 'email', 'phone', 'address', 'birthdate'];
@@ -122,6 +123,7 @@ export async function customerRoutes(app: FastifyInstance) {
         await recomputeProfile(app.prisma, merge.winnerId);
         app.sse.publish({
           type: 'merge',
+          synthetic: await isSynthetic(app, merge.winnerId),
           data: { winnerId: merge.winnerId, loserId: merge.loserId, status: 'approved' },
         });
       }

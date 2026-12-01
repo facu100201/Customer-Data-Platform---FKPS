@@ -1,6 +1,6 @@
 import type { CdpEventInput, EventCategory } from '@cdp/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { PageTitle } from '../components/Guard';
+import { CardHeader, Icon, PageTitle } from '../components/ui';
 import { api, errorText } from '../services/api';
 import { flushQueue, pendingCount, sendOrQueue } from '../services/offlineQueue';
 import { newVisitor, terminalId, visitorId } from '../services/terminal';
@@ -34,6 +34,13 @@ const ACTIONS: {
   },
   { label: 'Abrir ticket', category: 'operational', name: 'support_ticket', properties: { topic: 'envío' } },
 ];
+
+const CATEGORY_DOT: Record<EventCategory, string> = {
+  behavior: 'bg-sky-500',
+  transaction: 'bg-emerald-500',
+  profile: 'bg-violet-500',
+  operational: 'bg-amber-500',
+};
 
 /**
  * Pantalla de dumb terminal: no calcula nada, solo genera puntos de contacto del cliente y los manda
@@ -108,7 +115,13 @@ export function Terminal() {
 
   return (
     <>
-      <PageTitle title={`Terminal ${tid}`}>
+      <PageTitle
+        title={`Terminal ${tid}`}
+        description="Genera puntos de contacto de un cliente. Si se cae la red, los eventos esperan en este equipo y se reenvían solos."
+      >
+        <span className={pending > 0 ? 'badge-warning' : 'badge-success'}>
+          {pending > 0 ? `${pending} en cola offline` : 'Sin pendientes'}
+        </span>
         <button
           className="btn-ghost"
           onClick={() => {
@@ -117,52 +130,86 @@ export function Terminal() {
             note('nuevo visitante anónimo');
           }}
         >
+          <Icon name="refresh" className="h-4 w-4" />
           Nuevo visitante
         </button>
       </PageTitle>
-      {banner && <div className="mb-4 rounded-xl bg-brand-600 p-4 text-white">{banner}</div>}
+      {banner && (
+        <div className="mb-4 flex animate-fade-in items-center gap-3 rounded-(--radius-card) bg-linear-to-r from-brand-700 to-brand-500 px-5 py-4 text-white shadow-(--shadow-raised)">
+          <Icon name="sparkles" className="h-5 w-5 text-brand-100" />
+          <p className="font-medium">{banner}</p>
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
-        <section className="card space-y-3">
-          <p className="text-xs text-slate-500">
-            Visitante: <span className="font-mono">{visitor.slice(0, 18)}…</span> · cola offline: {pending}
-          </p>
+        <section className="card space-y-5">
+          <CardHeader
+            title="Acciones del cliente"
+            subtitle={
+              <>
+                Visitante <span className="font-mono">{visitor.slice(0, 18)}…</span>
+              </>
+            }
+          />
           <div className="grid grid-cols-2 gap-2">
             {ACTIONS.map((a) => (
               <button
                 key={a.name}
-                className="btn-ghost"
+                className="btn-ghost justify-start"
                 onClick={() => void send(a.category, a.name, a.properties, true)}
               >
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${CATEGORY_DOT[a.category]}`}
+                  aria-hidden="true"
+                />
                 {a.label}
               </button>
             ))}
           </div>
           <form
-            className="flex gap-2"
+            className="border-t border-line pt-4"
             onSubmit={(e) => {
               e.preventDefault();
               void send('profile', 'identify', {}, true);
             }}
           >
-            <input
-              className="input"
-              type="email"
-              placeholder="correo del cliente"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <button className="btn-primary" disabled={!email}>
-              Identificar
-            </button>
+            <label htmlFor="terminal-email" className="label">
+              Identificar al cliente
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="terminal-email"
+                className="input"
+                type="email"
+                placeholder="correo del cliente"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <button className="btn-primary shrink-0" disabled={!email}>
+                Identificar
+              </button>
+            </div>
           </form>
         </section>
-        <section className="card">
-          <h2 className="mb-2 text-sm font-medium">Bitácora de la terminal</h2>
-          <ul className="space-y-1 font-mono text-xs">
-            {log.map((l, i) => (
-              <li key={i}>{l}</li>
-            ))}
-          </ul>
+        <section className="card flex flex-col">
+          <CardHeader title="Bitácora de la terminal" subtitle="Últimas 20 acciones" />
+          {log.length === 0 ? (
+            <p className="flex flex-1 items-center justify-center py-8 text-sm text-slate-400">
+              Aún no se ha enviado nada.
+            </p>
+          ) : (
+            <ul className="code-block max-h-80 flex-1 space-y-1 overflow-y-auto">
+              {log.map((l, i) => (
+                <li
+                  key={i}
+                  className={
+                    l.includes('rechazado') ? 'text-red-300' : l.includes('cola') ? 'text-amber-200' : ''
+                  }
+                >
+                  {l}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
     </>

@@ -25,10 +25,19 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
+    // La API revalida la cuenta en cada petición: 401 = sesión vencida o cuenta desactivada,
+    // 403 = el rol pudo haber cambiado. AuthProvider escucha estos avisos (hooks/useAuth.tsx).
+    if (!path.startsWith('/auth/')) {
+      if (res.status === 401) window.dispatchEvent(new Event(SESSION_LOST));
+      if (res.status === 403) window.dispatchEvent(new Event(PERMISSION_DENIED));
+    }
     throw new ApiError(res.status, body.error ?? res.statusText);
   }
   return (await res.json()) as T;
 }
+
+export const SESSION_LOST = 'cdp:session-lost';
+export const PERMISSION_DENIED = 'cdp:permission-denied';
 
 export const ERROR_TEXT: Record<string, string> = {
   credenciales_invalidas: 'Correo o contraseña incorrectos.',

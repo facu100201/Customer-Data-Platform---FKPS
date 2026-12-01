@@ -1,6 +1,6 @@
 import { builderToRule, type BuilderGroup, type BuilderIssue } from '@cdp/shared';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { PageTitle } from '../components/Guard';
+import { Alert, EmptyState, Icon, PageTitle, SkeletonRows } from '../components/ui';
 import { RuleBuilder } from '../components/RuleBuilder';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../hooks/useAuth';
@@ -29,7 +29,7 @@ type Preview = { tree: BuilderGroup; matches: number; total: number };
 
 export function Segments() {
   const { allowed } = useAuth();
-  const { data, error, reload } = useApi<Segment[]>('/segments');
+  const { data, error, loading, reload } = useApi<Segment[]>('/segments');
   const [draft, setDraft] = useState<SegmentDraft>(emptyDraft);
   // Los avisos por condición aparecen después del primer intento de guardar, no mientras se escribe
   const [showIssues, setShowIssues] = useState(false);
@@ -188,8 +188,14 @@ export function Segments() {
     }
   };
 
-  const refresh = async (id: string) => {
-    await api(`/segments/${id}/refresh`, { method: 'POST' }).catch((e: unknown) => setMsg(errorText(e)));
+  const refresh = async (s: Segment) => {
+    setMsg(null);
+    try {
+      const r = await api<{ size: number }>(`/segments/${s.id}/refresh`, { method: 'POST' });
+      setMsg(`Segmento "${s.name}" recalculado: ${r.size} perfiles.`);
+    } catch (err) {
+      setMsg(errorText(err));
+    }
     reload();
   };
 
@@ -199,58 +205,86 @@ export function Segments() {
 
   return (
     <>
-      <PageTitle title="Segmentos" />
-      {error && <p className="card text-red-600">{error}</p>}
+      <PageTitle
+        title="Segmentos"
+        description="Audiencias definidas con reglas sobre el perfil unificado. Se recalculan al guardarlas o con el botón Recalcular."
+      >
+        {!allowed('segments:write') && <span className="badge-neutral">Solo lectura</span>}
+      </PageTitle>
+      {error && (
+        <Alert tone="error" className="mb-4">
+          {error}
+        </Alert>
+      )}
       <div className="space-y-4">
-        <div className="card overflow-x-auto p-0">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Perfiles</th>
-                <th>Actualizado</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data?.map((s) => (
-                <tr key={s.id} className={s.id === draft.editingId ? 'bg-brand-50' : undefined}>
-                  <td>
-                    <p className="font-medium">{s.name}</p>
-                    <p className="text-xs text-slate-500">{s.description}</p>
-                  </td>
-                  <td className="tabular-nums">{s.size}</td>
-                  <td className="text-xs">
-                    {s.refreshedAt ? new Date(s.refreshedAt).toLocaleString('es-MX') : 'nunca'}
-                  </td>
-                  <td>
-                    {allowed('segments:write') && (
-                      <div className="flex justify-end gap-2">
-                        <button className="btn-ghost" onClick={() => startEdit(s)}>
-                          Editar
-                        </button>
-                        <button className="btn-ghost" onClick={() => void refresh(s.id)}>
-                          Recalcular
-                        </button>
-                        <button
-                          className="btn-ghost text-red-700 hover:bg-red-50"
-                          disabled={deletingId === s.id}
-                          onClick={() => void remove(s)}
-                        >
-                          {deletingId === s.id ? 'Eliminando…' : 'Eliminar'}
-                        </button>
-                      </div>
-                    )}
-                  </td>
+        <div className="card overflow-hidden p-0">
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th className="text-right">Perfiles</th>
+                  <th>Actualizado</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {loading && !data && <SkeletonRows cols={4} rows={3} />}
+                {data?.map((s) => (
+                  <tr key={s.id} className={s.id === draft.editingId ? 'bg-brand-50/70' : undefined}>
+                    <td>
+                      <p className="flex items-center gap-2 font-medium">
+                        <Icon name="layers" className="h-4 w-4 text-brand-600" />
+                        {s.name}
+                        {s.id === draft.editingId && <span className="badge-brand">editando</span>}
+                      </p>
+                      {s.description && <p className="mt-0.5 pl-6 text-xs text-slate-500">{s.description}</p>}
+                    </td>
+                    <td className="text-right font-medium tabular-nums">{s.size.toLocaleString('es-MX')}</td>
+                    <td className="text-xs whitespace-nowrap text-slate-500">
+                      {s.refreshedAt
+                        ? new Date(s.refreshedAt).toLocaleString('es-MX', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          })
+                        : 'nunca'}
+                    </td>
+                    <td>
+                      {allowed('segments:write') && (
+                        <div className="flex justify-end gap-1.5">
+                          <button className="btn-ghost btn-sm" onClick={() => startEdit(s)}>
+                            Editar
+                          </button>
+                          <button className="btn-ghost btn-sm" onClick={() => void refresh(s)}>
+                            Recalcular
+                          </button>
+                          <button
+                            className="btn-danger btn-sm"
+                            disabled={deletingId === s.id}
+                            onClick={() => void remove(s)}
+                          >
+                            {deletingId === s.id ? 'Eliminando…' : 'Eliminar'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data?.length === 0 && (
+            <EmptyState icon="layers" title="Aún no hay segmentos">
+              {allowed('segments:write')
+                ? 'Crea el primero con el constructor de reglas de abajo.'
+                : undefined}
+            </EmptyState>
+          )}
         </div>
 
         {allowed('segments:write') && (
-          <section ref={formRef} className="card space-y-3" aria-labelledby="segment-form-title">
-            <h2 id="segment-form-title" className="text-sm font-medium">
+          <section ref={formRef} className="card scroll-mt-20 space-y-4" aria-labelledby="segment-form-title">
+            <h2 id="segment-form-title" className="card-title">
               {editing ? `Editar segmento: ${original?.name ?? ''}` : 'Nuevo segmento'}
             </h2>
             <div className="grid gap-2 md:grid-cols-2">
@@ -271,7 +305,10 @@ export function Segments() {
             </div>
 
             {/* Con el JSON inválido el constructor se bloquea: editarlo borraría lo que se escribió */}
-            <fieldset disabled={jsonInvalid} className="min-w-0 disabled:opacity-50">
+            <fieldset
+              disabled={jsonInvalid}
+              className="min-w-0 rounded-xl border border-line bg-slate-50/60 p-4 disabled:opacity-50"
+            >
               <RuleBuilder tree={draft.tree} onEdit={onEdit} issues={issues} />
             </fieldset>
             {jsonInvalid && (
@@ -326,15 +363,18 @@ export function Segments() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-100 bg-brand-50/60 px-4 py-3 text-sm">
               <button
-                className="btn-ghost py-1"
+                className="btn-ghost btn-sm"
                 disabled={previewing || jsonInvalid}
                 onClick={() => void runPreview()}
               >
                 {previewing ? 'Calculando…' : 'Vista previa'}
               </button>
-              <p aria-live="polite" className={previewCurrent ? '' : 'text-slate-500'}>
+              <p
+                aria-live="polite"
+                className={previewCurrent ? 'font-medium text-brand-900' : 'text-slate-500'}
+              >
                 {previewCurrent
                   ? previewText(preview.matches, preview.total)
                   : preview
@@ -343,7 +383,7 @@ export function Segments() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
               <button
                 className="btn-primary"
                 disabled={saving || jsonInvalid || draft.name.trim().length < 3}
@@ -357,7 +397,7 @@ export function Segments() {
                 </button>
               )}
               {msg && (
-                <p className="text-sm" role="status">
+                <p className="animate-fade-in text-sm text-slate-700" role="status">
                   {msg}
                 </p>
               )}

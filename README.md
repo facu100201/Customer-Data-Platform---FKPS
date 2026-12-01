@@ -42,7 +42,7 @@ seguridad.
 | **Resultado** | Monorepo TypeScript con API, web, app de escritorio, motor de cálculo, monitor de seguridad con IA local y simulador de carga. CI completo en GitHub Actions. |
 | **Capacidades** | Ingesta de 4 tipos de datos · resolución de identidad determinista y probabilística · perfil 360 · CLV y churn · segmentos por reglas · activaciones simuladas · personalización web en tiempo real. |
 | **Usuarios** | 4 roles: usuario, QA, admin y superusuario, con permisos distintos en la API y en la interfaz. |
-| **Infraestructura** | Windows 11 + Apache 2.4.69 (proxy y archivos estáticos) + Node.js 22 + PostgreSQL 16 + Ollama (`llama3.2:3b`), todo dentro de la red ZeroTier `10.147.20.0/24`. |
+| **Infraestructura** | Windows 11 + Apache 2.4.69 (proxy y archivos estáticos) + Node.js 22 + PostgreSQL 16 + Ollama (`llama3.2:3b`), todo dentro de la red ZeroTier `192.168.196.0/24`. |
 | **Calidad** | Lint, formato, typecheck, pruebas unitarias (Vitest), E2E con 20 navegadores concurrentes (Playwright), prueba de carga con 25 terminales simuladas, CodeQL, gitleaks y `npm audit`. |
 
 ## 2. El problema
@@ -170,7 +170,7 @@ Para tener perfiles con los que probar, genera tráfico con la API arriba:
 
 ```mermaid
 flowchart LR
-  subgraph ZT["Red ZeroTier 10.147.20.0/24"]
+  subgraph ZT["Red ZeroTier 192.168.196.0/24"]
     T1["Terminal web<br/>(navegador)"]
     T2["Terminal Electron"]
     SIM["Simulador<br/>N terminales"]
@@ -309,7 +309,14 @@ usan esa misma tabla.
 | Administrar cuentas "usuario" | | | ✓ | ✓ |
 | Cambiar roles | | | | ✓ |
 
-Además, QA solo ve perfiles sintéticos, y quien no tiene permiso de PII ve los rasgos personales como `***`.
+Además:
+
+- QA solo ve perfiles sintéticos en todas partes: Clientes 360, miembros de segmento, simulador, las cifras
+  del dashboard y el canal en vivo.
+- Quien no tiene permiso de PII ve los rasgos personales como `***`.
+- Solo quien puede revisar fusiones recibe cuántas hay pendientes.
+- La API lee el rol y el estado de la cuenta en cada petición, no del token. Si un admin desactiva una cuenta
+  o le cambia el rol, aplica en la siguiente petición; la interfaz regresa al login o actualiza el menú.
 
 ## 7. Seguridad
 

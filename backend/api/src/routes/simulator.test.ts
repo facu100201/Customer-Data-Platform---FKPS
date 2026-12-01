@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
-import { SESSION_COOKIE } from '../plugins/auth';
+import { appUserStub, sessionCookie } from '../testing/sessions';
 
 // Sin base de datos: el stub guarda los filtros que recibe Prisma y devuelve filas fijas.
 type Row = { id: string; firstSeen: Date; updatedAt: Date; aggregates: unknown };
@@ -22,6 +22,7 @@ const prismaStub = {
       return rows.slice(0, args.take);
     },
   },
+  appUser: appUserStub,
 } as unknown as PrismaClient;
 
 const cfg = loadConfig({
@@ -32,8 +33,7 @@ const cfg = loadConfig({
 });
 
 let app: Awaited<ReturnType<typeof buildApp>>;
-const cookieFor = (role: Role) =>
-  `${SESSION_COOKIE}=${app.jwt.sign({ sub: '7d9f2a4e-1111-4c2b-9a3e-000000000001', email: `${role}@fkps.local`, role })}`;
+const cookieFor = (role: Role) => sessionCookie(app, role);
 const get = (url: string, role?: Role) =>
   app.inject({ method: 'GET', url, headers: role ? { cookie: cookieFor(role) } : {} });
 

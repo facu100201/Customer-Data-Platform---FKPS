@@ -12,10 +12,11 @@ import {
   type SimCustomer,
 } from '../services/scenario';
 import type { StoredScenario } from '../services/scenarioStore';
+import { CHART, ChartTooltip, axisProps, cursorFill, gridProps, valueAxisProps } from './charts';
 
 const DEFAULT_OPTION = 'default';
-const COLOR_A = '#6366f1'; // indigo-500
-const COLOR_B = '#0d9488'; // brand-600
+const COLOR_A = CHART.secondary;
+const COLOR_B = CHART.primary;
 
 type Option = { value: string; name: string; params: ScenarioParams };
 
@@ -232,14 +233,31 @@ export function ScenarioComparison({
 
           <div className="h-56">
             <ResponsiveContainer>
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="label" fontSize={11} />
-                <YAxis allowDecimals={false} fontSize={11} width={36} />
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 12 }} itemSorter={null} />
-                <Bar dataKey="a" name={`A: ${short(a.name)}`} fill={COLOR_A} />
-                <Bar dataKey="b" name={`B: ${short(b.name)}`} fill={COLOR_B} />
+              <BarChart data={chartData} barGap={2} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
+                <CartesianGrid {...gridProps} />
+                <XAxis dataKey="label" {...axisProps} />
+                <YAxis {...valueAxisProps} width={44} />
+                <Tooltip content={<ChartTooltip />} cursor={cursorFill} />
+                <Legend
+                  wrapperStyle={{ fontSize: 12, color: '#475569' }}
+                  itemSorter={null}
+                  iconType="circle"
+                  iconSize={8}
+                />
+                <Bar
+                  dataKey="a"
+                  name={`A: ${short(a.name)}`}
+                  fill={COLOR_A}
+                  maxBarSize={CHART.barSize}
+                  radius={CHART.barRadius}
+                />
+                <Bar
+                  dataKey="b"
+                  name={`B: ${short(b.name)}`}
+                  fill={COLOR_B}
+                  maxBarSize={CHART.barSize}
+                  radius={CHART.barRadius}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>

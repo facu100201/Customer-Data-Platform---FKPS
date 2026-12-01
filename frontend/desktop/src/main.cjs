@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULTS = { serverUrl: 'http://10.147.20.5', terminalId: '', kiosk: false };
+const DEFAULTS = { serverUrl: 'http://192.168.196.73', terminalId: '', kiosk: false };
 
 /** Orden: variables de entorno > terminal.config.json junto al .exe > valores por omisión. */
 function loadConfig() {

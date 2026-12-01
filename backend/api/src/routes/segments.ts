@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../lib/audit';
 import { previewSegment, refreshSegment, runActivation } from '../services/segments';
+import { scope } from './customers';
 
 const idParam = z.object({ id: z.uuid() });
 
@@ -133,7 +134,8 @@ export async function segmentRoutes(app: FastifyInstance) {
   app.get('/segments/:id/members', { preHandler: app.requirePermission('segments:read') }, async (req) => {
     const { id } = idParam.parse(req.params);
     const rows = await app.prisma.segmentMembership.findMany({
-      where: { segmentId: id },
+      // QA solo lista perfiles sintéticos, igual que en Clientes 360
+      where: { segmentId: id, customer: scope(req) },
       include: { customer: { select: { id: true, clv: true, churnScore: true, lastSeen: true } } },
       take: 200,
     });
@@ -168,12 +170,23 @@ export async function segmentRoutes(app: FastifyInstance) {
   });
 
   app.get('/activations', { preHandler: app.requirePermission('segments:read') }, async () =>
-    app.prisma.activation.findMany({ include: { segment: { select: { name: true } } } }),
+    app.prisma.activation.findMany({
+      include: { segment: { select: { name: true } } },
+      // Orden estable: sin orderBy Postgres puede devolverlas en otro orden tras cada ejecución
+      orderBy: [{ segment: { name: 'asc' } }, { destination: 'asc' }, { id: 'asc' }],
+    }),
   );
 
   app.post('/activations', { preHandler: app.requirePermission('activations:write') }, async (req, reply) => {
     const input = activationInput.parse(req.body);
-    const activation = await app.prisma.activation.create({ data: input });
+    let activation;
+    try {
+      activation = await app.prisma.activation.create({ data: input });
+    } catch (err) {
+      // P2003 = llave foránea: el segmento se borró mientras se llenaba el formulario
+      if (prismaCode(err) === 'P2003') return reply.code(404).send({ error: 'no_encontrado' });
+      throw err;
+    }
     audit(app.prisma, {
       actorId: req.user.sub,
       action: 'activation.create',
@@ -187,9 +200,15 @@ export async function segmentRoutes(app: FastifyInstance) {
   app.post(
     '/activations/:id/run',
     { preHandler: app.requirePermission('activations:write') },
-    async (req) => {
+    async (req, reply) => {
       const { id } = idParam.parse(req.params);
-      const result = await runActivation(app.prisma, id);
+      let result;
+      try {
+        result = await runActivation(app.prisma, id);
+      } catch (err) {
+        if (prismaCode(err) === 'P2025') return reply.code(404).send({ error: 'no_encontrado' });
+        throw err;
+      }
       audit(app.prisma, {
         actorId: req.user.sub,
         action: 'activation.run',

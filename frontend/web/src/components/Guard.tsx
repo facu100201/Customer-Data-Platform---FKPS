@@ -2,34 +2,32 @@ import type { Permission } from '@cdp/shared';
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { EmptyState } from './ui';
 
 /** Protege una ruta: sin sesión manda al login; sin permiso muestra un aviso. */
 export function Guard({ perm, children }: { perm?: Permission; children: ReactNode }) {
   const { user, loading, allowed } = useAuth();
   const location = useLocation();
-  if (loading) return <p className="p-6 text-slate-500">Cargando…</p>;
+  if (loading) {
+    return (
+      <div
+        className="flex min-h-[40vh] items-center justify-center gap-3 text-sm text-slate-500"
+        role="status"
+      >
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600" />
+        Cargando…
+      </div>
+    );
+  }
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (perm && !allowed(perm)) {
-    return <p className="card text-slate-600">Tu rol no tiene acceso a esta sección.</p>;
+    return (
+      <div className="card">
+        <EmptyState icon="lock" title="Tu rol no tiene acceso a esta sección.">
+          Pide a un administrador que revise tus permisos si necesitas entrar aquí.
+        </EmptyState>
+      </div>
+    );
   }
   return <>{children}</>;
-}
-
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
-  return (
-    <div className="card">
-      <p className="text-xs text-slate-500 uppercase">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
-    </div>
-  );
-}
-
-export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h1 className="text-xl font-semibold">{title}</h1>
-      <div className="flex gap-2">{children}</div>
-    </div>
-  );
 }

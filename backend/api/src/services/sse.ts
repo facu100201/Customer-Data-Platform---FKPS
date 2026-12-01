@@ -2,11 +2,23 @@ import type { ServerResponse } from 'node:http';
 import type { Permission, Role } from '@cdp/shared';
 import { can } from '@cdp/shared';
 
+/**
+ * `synthetic` no viaja al navegador: solo decide si QA puede recibir el mensaje. Los mensajes que
+ * hablan de un perfil (event, merge) deben decirlo; si falta, se trata como perfil real.
+ */
 export type StreamMessage =
-  | { type: 'event'; data: { customerId: string; name: string; terminalId?: string; at: string } }
+  | {
+      type: 'event';
+      synthetic: boolean;
+      data: { customerId: string; name: string; terminalId?: string; at: string };
+    }
   | { type: 'terminal'; data: { id: string; at: string } }
   | { type: 'alert'; data: { id: string; severity: string; summary: string } }
-  | { type: 'merge'; data: { winnerId: string; loserId: string; status: string } };
+  | {
+      type: 'merge';
+      synthetic: boolean;
+      data: { winnerId: string; loserId: string; status: string };
+    };
 
 const REQUIRED: Record<StreamMessage['type'], Permission> = {
   event: 'dashboard:read',
@@ -16,6 +28,13 @@ const REQUIRED: Record<StreamMessage['type'], Permission> = {
 };
 
 type Client = { res: ServerResponse; role: Role };
+
+/** QA trabaja solo con perfiles sintéticos, igual que en GET /customers (routes/customers.ts). */
+export function canReceive(role: Role, msg: StreamMessage): boolean {
+  if (!can(role, REQUIRED[msg.type])) return false;
+  if (role === 'qa' && 'synthetic' in msg && !msg.synthetic) return false;
+  return true;
+}
 
 /** Difunde mensajes en vivo al dashboard. Cada cliente solo recibe lo que su rol puede ver. */
 export class SseHub {
@@ -30,7 +49,7 @@ export class SseHub {
   publish(msg: StreamMessage): void {
     const frame = `event: ${msg.type}\ndata: ${JSON.stringify(msg.data)}\n\n`;
     for (const c of this.clients) {
-      if (can(c.role, REQUIRED[msg.type])) c.res.write(frame);
+      if (canReceive(c.role, msg)) c.res.write(frame);
     }
   }
 

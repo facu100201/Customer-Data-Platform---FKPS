@@ -1,6 +1,7 @@
 import { useDeferredValue, useId, useMemo, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { PageTitle } from '../components/Guard';
+import { CHART, ChartTooltip, axisProps, cursorFill, gridProps, valueAxisProps } from '../components/charts';
+import { Alert, CardHeader, EmptyState, Icon, PageTitle } from '../components/ui';
 import { SavedScenarios } from '../components/SavedScenarios';
 import { ScenarioComparison } from '../components/ScenarioComparison';
 import { useAuth } from '../hooks/useAuth';
@@ -27,8 +28,8 @@ const money = (v: number) =>
   v.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
 const pct = (part: number, whole: number) => (whole === 0 ? '0%' : `${Math.round((part / whole) * 100)}%`);
 
-const COLOR_DEFAULT = '#94a3b8'; // slate-400
-const COLOR_SCENARIO = '#0d9488'; // brand-600
+const COLOR_DEFAULT = CHART.baseline;
+const COLOR_SCENARIO = CHART.primary;
 
 export function Simulator() {
   const { user } = useAuth();
@@ -69,7 +70,10 @@ export function Simulator() {
 
   return (
     <>
-      <PageTitle title="Simulador de escenarios">
+      <PageTitle
+        title="Simulador de escenarios"
+        description="Cambia los supuestos del modelo de CLV y churn y compara el resultado con los valores por defecto. No modifica ningún perfil."
+      >
         <button
           className="btn-ghost"
           onClick={resetToDefault}
@@ -78,11 +82,15 @@ export function Simulator() {
           Restablecer valores
         </button>
         <button className="btn-ghost" onClick={() => void data.update()} disabled={data.loading}>
+          <Icon name="refresh" className={`h-4 w-4 ${data.loading ? 'animate-spin' : ''}`} />
           {data.loading ? 'Cargando…' : 'Actualizar datos'}
         </button>
       </PageTitle>
 
-      <p className="mb-4 text-sm text-slate-500" data-testid="sim-data-info">
+      <p
+        className="mb-4 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-slate-600 shadow-xs"
+        data-testid="sim-data-info"
+      >
         {data.snapshot
           ? `${customers.length} perfiles · datos de las ${data.loadedAt?.toLocaleTimeString('es-MX')}`
           : 'Cargando perfiles…'}
@@ -90,9 +98,9 @@ export function Simulator() {
         {user?.role === 'qa' && ' · como QA solo ves perfiles sintéticos'}
       </p>
       {data.error && (
-        <p className="card mb-4 text-red-600" role="alert">
+        <Alert tone="error" role="alert" className="mb-4">
           {data.error}
-        </p>
+        </Alert>
       )}
 
       <div className="grid items-start gap-4 lg:grid-cols-3">
@@ -160,31 +168,48 @@ export function Simulator() {
           </div>
 
           <section className="card min-w-0">
-            <h2 className="text-sm font-medium">Distribución de CLV: escenario vs valores por defecto</h2>
-            <p className="mb-2 text-xs text-slate-400">
-              Rangos fijos calculados con los quintiles del CLV por defecto (MXN).
-            </p>
+            <CardHeader
+              title="Distribución de CLV: escenario vs valores por defecto"
+              subtitle="Rangos fijos calculados con los quintiles del CLV por defecto (MXN)."
+            />
             {customers.length === 0 && !data.loading ? (
-              <p className="py-10 text-center text-sm text-slate-500">
-                No hay perfiles para simular. Genera datos con el simulador de terminales.
-              </p>
+              <EmptyState icon="sliders" title="No hay perfiles para simular.">
+                Genera datos con el simulador de terminales.
+              </EmptyState>
             ) : (
               <>
                 <div className="h-64">
                   <ResponsiveContainer>
-                    <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="label" fontSize={11} />
-                      <YAxis allowDecimals={false} fontSize={11} width={36} />
-                      <Tooltip />
+                    <BarChart data={chartData} barGap={2} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
+                      <CartesianGrid {...gridProps} />
+                      <XAxis dataKey="label" {...axisProps} />
+                      <YAxis {...valueAxisProps} width={44} />
+                      <Tooltip content={<ChartTooltip />} cursor={cursorFill} />
                       {/* sin ordenar: misma secuencia que las barras (por defecto, escenario) */}
-                      <Legend wrapperStyle={{ fontSize: 12 }} itemSorter={null} />
-                      <Bar dataKey="defecto" name="Valores por defecto" fill={COLOR_DEFAULT} />
-                      <Bar dataKey="escenario" name="Escenario" fill={COLOR_SCENARIO} />
+                      <Legend
+                        wrapperStyle={{ fontSize: 12, color: '#475569' }}
+                        itemSorter={null}
+                        iconType="circle"
+                        iconSize={8}
+                      />
+                      <Bar
+                        dataKey="defecto"
+                        name="Valores por defecto"
+                        fill={COLOR_DEFAULT}
+                        maxBarSize={CHART.barSize}
+                        radius={CHART.barRadius}
+                      />
+                      <Bar
+                        dataKey="escenario"
+                        name="Escenario"
+                        fill={COLOR_SCENARIO}
+                        maxBarSize={CHART.barSize}
+                        radius={CHART.barRadius}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="mt-2 overflow-x-auto">
+                <div className="-mx-5 mt-4 overflow-x-auto border-t border-line">
                   <table className="table" data-testid="sim-clv-table">
                     <thead>
                       <tr>
@@ -232,10 +257,10 @@ function SliderGroup({
 }) {
   return (
     // min-w-0: un fieldset no se encoge por debajo de su contenido y desbordaba en móvil
-    <fieldset className="min-w-0 space-y-3">
-      <legend className="text-sm font-medium">
+    <fieldset className="min-w-0 space-y-4">
+      <legend className="mb-3 text-sm font-semibold text-slate-900">
         {title}
-        {subtitle && <span className="ml-1 text-xs font-normal text-slate-400">{subtitle}</span>}
+        {subtitle && <span className="mt-0.5 block text-xs font-normal text-slate-500">{subtitle}</span>}
       </legend>
       {children}
     </fieldset>
@@ -257,15 +282,19 @@ function Slider({
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2 text-sm">
-        <label htmlFor={id}>{def.label}</label>
-        <span className={`tabular-nums ${changed ? 'font-semibold text-brand-700' : 'text-slate-600'}`}>
+        <label htmlFor={id} className="text-slate-700">
+          {def.label}
+        </label>
+        <span
+          className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${changed ? 'bg-brand-50 font-semibold text-brand-800' : 'text-slate-600'}`}
+        >
           {def.format(value)}
         </span>
       </div>
       <input
         id={id}
         type="range"
-        className="w-full accent-brand-600"
+        className="mt-1 w-full cursor-pointer accent-brand-600"
         min={def.min}
         max={def.max}
         step={def.step}
@@ -302,18 +331,23 @@ function Compare({
 }) {
   const diff = Math.round((value - base) * 100) / 100;
   const worse = higherIsWorse ? diff > 0 : diff < 0;
-  const color = diff === 0 ? 'text-slate-400' : worse ? 'text-red-600' : 'text-emerald-600';
+  const color =
+    diff === 0
+      ? 'bg-slate-50 text-slate-500 ring-slate-200'
+      : worse
+        ? 'bg-red-50 text-red-700 ring-red-200'
+        : 'bg-emerald-50 text-emerald-700 ring-emerald-200';
   const relative = base === 0 ? '' : ` (${diff > 0 ? '+' : ''}${Math.round((diff / base) * 100)}%)`;
   return (
     <div className="card" data-testid={testId}>
-      <p className="text-xs text-slate-500 uppercase">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums" data-testid={`${testId}-value`}>
+      <p className="text-xs font-medium text-slate-500">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums" data-testid={`${testId}-value`}>
         {format(value)}
       </p>
       <p className="mt-1 text-xs text-slate-500">
         Por defecto: <span data-testid={`${testId}-base`}>{format(base)}</span>
       </p>
-      <p className={`text-xs font-medium ${color}`}>
+      <p className={`badge mt-2 ${color}`}>
         {diff === 0 ? 'Sin cambio' : `${diff > 0 ? '+' : '−'}${formatDelta(Math.abs(diff))}${relative}`}
       </p>
       {children && <p className="mt-1 text-xs text-slate-500">{children}</p>}

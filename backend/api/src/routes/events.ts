@@ -2,6 +2,12 @@ import { eventBatchSchema, eventSchema } from '@cdp/shared';
 import type { FastifyInstance } from 'fastify';
 import { ingestEvent, type IngestResult } from '../services/ingest';
 
+/** Si el perfil no existe (p. ej. se fusionó después), se trata como real: QA no lo recibe. */
+export async function isSynthetic(app: FastifyInstance, customerId: string): Promise<boolean> {
+  const c = await app.prisma.customer.findUnique({ where: { id: customerId }, select: { synthetic: true } });
+  return c?.synthetic ?? false;
+}
+
 export async function eventRoutes(app: FastifyInstance) {
   /** Acepta un evento suelto o { events: [...] } (hasta 500, p. ej. la cola offline de una terminal). */
   app.post('/events', { preHandler: app.authenticateIngest }, async (req, reply) => {
@@ -21,19 +27,26 @@ export async function eventRoutes(app: FastifyInstance) {
         synthetic,
       });
       results.push(result);
-      if (!result.duplicate) {
-        app.sse.publish({
-          type: 'event',
-          data: {
-            customerId: result.customerId,
-            name: event.name,
-            terminalId: event.terminalId,
-            at: event.occurredAt,
-          },
-        });
-      }
+      // Un duplicado no se publica (y nunca trae fusiones)
+      if (result.duplicate) continue;
+      // Se lee del perfil final: una fusión probabilística puede dejar el evento en un perfil real
+      const profileSynthetic = await isSynthetic(app, result.customerId);
+      app.sse.publish({
+        type: 'event',
+        synthetic: profileSynthetic,
+        data: {
+          customerId: result.customerId,
+          name: event.name,
+          terminalId: event.terminalId,
+          at: event.occurredAt,
+        },
+      });
       for (const loserId of result.merged) {
-        app.sse.publish({ type: 'merge', data: { winnerId: result.customerId, loserId, status: 'auto' } });
+        app.sse.publish({
+          type: 'merge',
+          synthetic: profileSynthetic,
+          data: { winnerId: result.customerId, loserId, status: 'auto' },
+        });
       }
     }
 

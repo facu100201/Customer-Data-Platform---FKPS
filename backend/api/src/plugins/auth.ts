@@ -46,6 +46,17 @@ export async function setupAuth(app: FastifyInstance, cfg: Config): Promise<void
     } catch {
       return reply.code(401).send({ error: 'no_autenticado' });
     }
+    // El token dura 8 h: si en ese lapso un admin desactiva la cuenta o le cambia el rol, el token
+    // seguiría diciendo lo de antes. Por eso el rol y el estado se leen de la base en cada petición.
+    const current = await app.prisma.appUser.findUnique({
+      where: { id: req.user.sub },
+      select: { email: true, role: true, active: true },
+    });
+    if (!current?.active) {
+      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      return reply.code(401).send({ error: 'no_autenticado' });
+    }
+    req.user = { sub: req.user.sub, email: current.email, role: current.role as Role };
   };
 
   app.decorate('authenticate', authenticate);

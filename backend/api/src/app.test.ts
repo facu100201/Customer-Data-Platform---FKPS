@@ -1,14 +1,15 @@
 import type { Role } from '@cdp/shared';
 import type { PrismaClient } from '@prisma/client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from './app';
 import { loadConfig } from './config';
-import { SESSION_COOKIE } from './plugins/auth';
+import { accounts, appUserStub, resetAccounts, sessionCookie, userId } from './testing/sessions';
 
 // Sin base de datos: estas pruebas cubren lo que se decide antes de tocar Postgres (auth y RBAC).
 const prismaStub = {
   $queryRaw: () => Promise.reject(new Error('sin BD en pruebas unitarias')),
   source: { findUnique: async () => null },
+  appUser: appUserStub,
 } as unknown as PrismaClient;
 
 const cfg = loadConfig({
@@ -20,13 +21,13 @@ const cfg = loadConfig({
 });
 
 let app: Awaited<ReturnType<typeof buildApp>>;
-const cookieFor = (role: Role) =>
-  `${SESSION_COOKIE}=${app.jwt.sign({ sub: '00000000-0000-0000-0000-000000000001', email: `${role}@fkps.local`, role })}`;
+const cookieFor = (role: Role) => sessionCookie(app, role);
 
 beforeAll(async () => {
   app = await buildApp({ cfg, prisma: prismaStub });
 });
 afterAll(() => app.close());
+beforeEach(resetAccounts);
 
 describe('API sin sesión', () => {
   it('health responde aunque la BD no esté', async () => {
@@ -102,5 +103,38 @@ describe('RBAC', () => {
       headers: { cookie: cookieFor('superusuario') },
     });
     expect(res.json().user.role).toBe('superusuario');
+  });
+});
+
+describe('la sesión sigue a la cuenta, no al token', () => {
+  const me = (cookie: string) => app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie } });
+
+  it('una cuenta desactivada pierde el acceso aunque su token no haya vencido', async () => {
+    const cookie = cookieFor('admin');
+    expect((await me(cookie)).statusCode).toBe(200);
+    accounts.get(userId('admin'))!.active = false;
+    const res = await me(cookie);
+    expect(res.statusCode).toBe(401);
+    expect(res.headers['set-cookie']).toBeDefined();
+  });
+
+  it('una cuenta borrada pierde el acceso', async () => {
+    accounts.delete(userId('usuario'));
+    expect((await me(cookieFor('usuario'))).statusCode).toBe(401);
+  });
+
+  it('si le bajan el rol, los permisos cambian sin volver a entrar', async () => {
+    const cookie = cookieFor('admin');
+    accounts.get(userId('admin'))!.role = 'usuario';
+    expect((await me(cookie)).json().user.role).toBe('usuario');
+    const res = await app.inject({ method: 'GET', url: '/api/security/alerts', headers: { cookie } });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('un token con un rol inflado no da más permisos que los de la cuenta', async () => {
+    // Token firmado como superusuario para la cuenta que en la base es "usuario"
+    const cookie = sessionCookie(app, 'superusuario', userId('usuario'));
+    const res = await app.inject({ method: 'GET', url: '/api/users', headers: { cookie } });
+    expect(res.statusCode).toBe(403);
   });
 });

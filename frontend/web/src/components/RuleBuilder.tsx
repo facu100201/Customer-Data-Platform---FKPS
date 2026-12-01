@@ -48,7 +48,11 @@ function GroupEditor({
     <div
       role="group"
       aria-label={isRoot ? 'Regla del segmento' : 'Grupo de condiciones'}
-      className={isRoot ? 'space-y-2' : 'space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3'}
+      className={
+        isRoot
+          ? 'space-y-3'
+          : 'space-y-3 rounded-lg border border-l-4 border-line border-l-brand-300 bg-white p-3 shadow-xs'
+      }
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {isRoot && <span>Clientes que</span>}

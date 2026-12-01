@@ -1,18 +1,26 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Guard } from './components/Guard';
 import { Layout } from './components/Layout';
+import { EmptyState } from './components/ui';
 import { AuthProvider } from './hooks/useAuth';
-import { Activations } from './pages/Activations';
-import { CustomerProfile, Customers } from './pages/Customers';
-import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
-import { Identities, QaAudit, Security, Terminals } from './pages/Operations';
-import { Segments } from './pages/Segments';
-import { Simulator } from './pages/Simulator';
-import { Terminal } from './pages/Terminal';
 import './styles/index.css';
+
+// Cada sección se descarga al entrar a ella: el login y la terminal no cargan Recharts ni el simulador.
+// El Suspense que las espera está en Layout, alrededor del <Outlet />.
+const Activations = lazy(() => import('./pages/Activations').then((m) => ({ default: m.Activations })));
+const Customers = lazy(() => import('./pages/Customers').then((m) => ({ default: m.Customers })));
+const CustomerProfile = lazy(() => import('./pages/Customers').then((m) => ({ default: m.CustomerProfile })));
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Identities = lazy(() => import('./pages/Operations').then((m) => ({ default: m.Identities })));
+const QaAudit = lazy(() => import('./pages/Operations').then((m) => ({ default: m.QaAudit })));
+const Security = lazy(() => import('./pages/Operations').then((m) => ({ default: m.Security })));
+const Terminals = lazy(() => import('./pages/Operations').then((m) => ({ default: m.Terminals })));
+const Segments = lazy(() => import('./pages/Segments').then((m) => ({ default: m.Segments })));
+const Simulator = lazy(() => import('./pages/Simulator').then((m) => ({ default: m.Simulator })));
+const Terminal = lazy(() => import('./pages/Terminal').then((m) => ({ default: m.Terminal })));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -115,7 +123,16 @@ createRoot(document.getElementById('root')!).render(
                 </Guard>
               }
             />
-            <Route path="*" element={<p className="card">Página no encontrada.</p>} />
+            <Route
+              path="*"
+              element={
+                <div className="card">
+                  <EmptyState icon="info" title="Página no encontrada.">
+                    Revisa la dirección o vuelve al menú de la izquierda.
+                  </EmptyState>
+                </div>
+              }
+            />
           </Route>
         </Routes>
       </BrowserRouter>

@@ -3,7 +3,7 @@
   Deja el puerto 80 abierto solo para la subred ZeroTier y bloquea desde fuera los puertos internos
   (API 3000, PostgreSQL 5432, Ollama 11434). Ejecutar como administrador.
 .EXAMPLE
-  .\firewall-zerotier.ps1 -ZtSubnet 10.147.20.0/24
+  .\firewall-zerotier.ps1 -ZtSubnet 192.168.196.0/24
 #>
 param(
   [Parameter(Mandatory = $true)][string]$ZtSubnet

@@ -1,5 +1,8 @@
+import { can } from '@cdp/shared';
+import { Prisma } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { scope } from './customers';
 
 const ONLINE_WINDOW_MS = 60_000;
 
@@ -44,22 +47,33 @@ export async function opsRoutes(app: FastifyInstance) {
     return rows.map((t) => ({ ...t, online: now - t.lastHeartbeat.getTime() < ONLINE_WINDOW_MS }));
   });
 
-  app.get('/stats/overview', { preHandler: app.requirePermission('dashboard:read') }, async () => {
+  app.get('/stats/overview', { preHandler: app.requirePermission('dashboard:read') }, async (req) => {
     const since = new Date(Date.now() - 24 * 3_600_000);
+    // QA ve el dashboard calculado solo con perfiles sintéticos, igual que Clientes 360 y el simulador
+    const qa = req.user.role === 'qa';
+    const customerWhere = scope(req);
+    const eventWhere = { occurredAt: { gte: since }, ...(qa && { customer: { synthetic: true } }) };
+    const eventsSql = qa
+      ? Prisma.sql`AND customer_id IN (SELECT id FROM customers WHERE synthetic)`
+      : Prisma.empty;
+    const customersSql = qa ? Prisma.sql`WHERE synthetic` : Prisma.empty;
+    const reviewsMerges = can(req.user.role, 'merges:review');
+
     const [customers, events24h, segments, terminalsOnline, pendingMerges, perHour, perCategory, clvDist] =
       await Promise.all([
-        app.prisma.customer.count(),
-        app.prisma.event.count({ where: { occurredAt: { gte: since } } }),
+        app.prisma.customer.count({ where: customerWhere }),
+        app.prisma.event.count({ where: eventWhere }),
         app.prisma.segment.count(),
         app.prisma.terminal.count({
           where: { lastHeartbeat: { gte: new Date(Date.now() - ONLINE_WINDOW_MS) } },
         }),
-        app.prisma.identityMerge.count({ where: { status: 'pending' } }),
+        // Solo quien puede revisar fusiones recibe cuántas hay pendientes
+        reviewsMerges ? app.prisma.identityMerge.count({ where: { status: 'pending' } }) : null,
         app.prisma.$queryRaw<{ hour: Date; count: bigint }[]>`
           SELECT date_trunc('hour', occurred_at) AS hour, count(*) AS count
-          FROM events WHERE occurred_at >= ${since}
+          FROM events WHERE occurred_at >= ${since} ${eventsSql}
           GROUP BY 1 ORDER BY 1`,
-        app.prisma.event.groupBy({ by: ['category'], _count: true, where: { occurredAt: { gte: since } } }),
+        app.prisma.event.groupBy({ by: ['category'], _count: true, where: eventWhere }),
         app.prisma.$queryRaw<{ bucket: string; count: bigint }[]>`
           SELECT CASE
                    WHEN clv IS NULL OR clv = 0 THEN '0'
@@ -68,7 +82,7 @@ export async function opsRoutes(app: FastifyInstance) {
                    WHEN clv < 2000 THEN '500-1999'
                    ELSE '2000+'
                  END AS bucket, count(*) AS count
-          FROM customers GROUP BY 1`,
+          FROM customers ${customersSql} GROUP BY 1`,
       ]);
     return {
       customers,
@@ -76,6 +90,7 @@ export async function opsRoutes(app: FastifyInstance) {
       segments,
       terminalsOnline,
       pendingMerges,
+      syntheticOnly: qa,
       eventsPerHour: perHour.map((r) => ({ hour: r.hour.toISOString(), count: Number(r.count) })),
       eventsPerCategory: perCategory.map((r) => ({ category: r.category, count: r._count })),
       clvDistribution: clvDist.map((r) => ({ bucket: r.bucket, count: Number(r.count) })),
